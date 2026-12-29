@@ -1,0 +1,49 @@
+Pruebas headless del sistema térmico y de la zona activa (sólo Node, sin navegador ni PIXI):
+
+    node Pruebas/01_conservacion_y_estabilidad.js    la energía se conserva; la temperatura nunca se sale de rango
+    node Pruebas/02_efecto_pava.js                   agua separada de la lava por piedra dentro de la misma región: cuándo hierve
+    node Pruebas/03_camara_de_lava_y_piedra.js       cámara de lava aislada de la piedra por un muro de región intacto
+    node Pruebas/04_contacto_lava_agua.js            contacto directo: costra de roca, vapor, agua que se agota
+    node Pruebas/05_arena_tierra_y_gota.js           arena -> cristal, tierra que se quema, la gota de lava se lleva su calor
+    node Pruebas/06_zona_activa_y_dirty_chunks.js    dos escenarios idénticos, uno cerca del jugador y otro lejos, con Dirty Chunks
+                                                     Fino apagado y encendido: lo lejano queda congelado y se retoma al acercarse
+    node Pruebas/07_lava_suelta_sobre_piso.js        charco de lava SIN cámara magmática sobre piedra / arena / tierra (lava que
+                                                     fluye por un pasaje abierto por el jugador)
+    node Pruebas/08_charco_grande_de_lava.js         charco grande (1200 celdas) sin fuente: temperatura de la frontera y piedra fundida
+    node Pruebas/09_aislamiento_termico_por_regiones.js calor bloqueado por el muro y transmitido al abrir un pasaje
+    node Pruebas/10_humedad_superficial.js            humedad superficial, secado, materiales excluidos y muro divisor
+    node Pruebas/11_correr_con_shift.js               velocidad horizontal al correr y lectura de ambas teclas Shift
+    node Pruebas/12_climas_por_region.js              temperaturas iniciales por material/región y reposición del clima ambiental
+    node Pruebas/13_estamina_sprint.js                consumo, agotamiento, bloqueo temporal y recuperación de estamina
+    node Pruebas/14_animacion_nado.js                 animación de nado: una brazada por presión de Espacio, reposo en nadar_0 al caer,
+                                                      salida del agua, lava sin nado y jugador.enAgua en la física (usa la FSM y VistaJugador reales)
+
+Leen Js/configuracion.js: tocar CONFIG.termico y volver a correrlas muestra el efecto del cambio.
+(La pausa del calor en el editor no tiene prueba aquí: se logra porque simulador_voronoi.js sólo llama a
+simuladorTermico.actualizar() en el modo juego.)
+
+El arnés usa un generador pseudoaleatorio con semilla fija para que los escenarios sean repetibles.
+Las pruebas fallan con código distinto de cero si no se cumplen sus aserciones; no se usan tiempos de
+ejecución como criterio, porque dependen del equipo. La prueba 08 es de carga y puede tardar varios
+minutos; para validar cambios rutinarios puede correrse aparte después de las pruebas más cortas.
+
+La humedad sólo marca la superficie sólida en contacto cardinal con agua: arena, tierra y piedra hasta
+100 °C; la roca volcánica (`ROCA`) sólo hasta 80 °C. Se seca con el tiempo y más rápido con calor. Lava,
+muros y cristal no se humedecen; tampoco se transmite humedad a través de un muro de región cerrado.
+
+Las clases actuales de región tienen perfiles térmicos iniciales (arena 30 °C, piedra/cueva 16 °C,
+agua 18 °C, tierra 23 °C y lava 250 °C). Los materiales también definen su temperatura inicial en
+`Js/configuracion.js`. El aire de cada región repone lentamente su temperatura objetivo para mantener
+el clima pese a la difusión; el visor térmico muestra °C absolutos y resalta mejor las temperaturas
+ambientales. No se agregaron biomas explícitos: las regiones siguen clasificadas por material.
+
+El sprint consume estamina mientras se mantiene Shift con movimiento horizontal. Al agotarse, correr
+queda bloqueado durante 2 s y hasta recuperar 20 de 100 puntos; el jugador puede caminar o saltar. Si
+Shift sigue presionada al alcanzar ese mínimo, hay que soltarla y volverla a pulsar para correr. La
+recuperación es de 24 puntos/s en reposo y 8 puntos/s al moverse o estar en el aire.
+
+La supervivencia del jugador se actualiza con el paso fijo de física: tocar lava causa un golpe del
+20 % de la barra cada segundo; al sumergir completamente la cabeza, el oxígeno tarda 10 s en agotarse.
+Sin oxígeno, se pierde otro 20 % de salud por segundo. El oxígeno se recupera a 25 puntos/s fuera del
+agua. La muerte congela la simulación y permite volver al menú, reiniciar la misma seed o crear otro
+mundo. Los valores se ajustan en CONFIG.jugador.supervivencia.
