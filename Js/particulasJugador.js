@@ -12,14 +12,20 @@ class ParticulasJugador {
     static TIPO_ESQUIRLA = 1;
     static TIPO_CHISPA = 2;
     static TIPO_BURBUJA = 3;
+    static TIPO_GOTA_ADHERIDA = 4;
+    static TIPO_GOTA_SALPICADA = 5;
+    static TIPO_GOTA_FISICA = 6;
+    static TIPO_RIPPLE = 7;
 
     // Los materiales que sueltan chispas al picarlos.
     static DUROS = new Set([MATERIALES.PIEDRA, MATERIALES.ROCA, MATERIALES.MURO]);
 
-    constructor(escenario, camara, config, anchoJugador) {
+    constructor(escenario, camara, config, anchoJugador, mundoCeldas = null, depositarAgua = null) {
         this.camara = camara;
         this.config = config;
         this.anchoJugador = anchoJugador;
+        this.mundoCeldas = mundoCeldas;
+        this.depositarAgua = depositarAgua;
 
         const max = config.maximo;
         this.max = max;
@@ -37,6 +43,9 @@ class ParticulasJugador {
         this.gravedad = new Float32Array(max);
         this.arrastre = new Float32Array(max);
         this.superficieY = new Float32Array(max);
+        this.offsetX = new Float32Array(max);
+        this.offsetY = new Float32Array(max);
+        this.seguirJugador = new Uint8Array(max);
 
         const lienzoBurbuja = document.createElement("canvas");
         lienzoBurbuja.width = 16;
@@ -54,6 +63,33 @@ class ParticulasJugador {
         contexto.fill();
         this.texturaBurbuja = PIXI.Texture.from(lienzoBurbuja);
 
+        const lienzoGota = document.createElement("canvas");
+        lienzoGota.width = 16;
+        lienzoGota.height = 16;
+        const contextoGota = lienzoGota.getContext("2d");
+        contextoGota.clearRect(0, 0, 16, 16);
+        contextoGota.fillStyle = "rgba(135, 220, 255, 0.95)";
+        contextoGota.beginPath();
+        contextoGota.arc(8, 8, 5, 0, Math.PI * 2);
+        contextoGota.fill();
+        contextoGota.fillStyle = "rgba(255, 255, 255, 0.75)";
+        contextoGota.beginPath();
+        contextoGota.arc(6, 6, 1.5, 0, Math.PI * 2);
+        contextoGota.fill();
+        this.texturaGota = PIXI.Texture.from(lienzoGota);
+
+        const lienzoRipple = document.createElement("canvas");
+        lienzoRipple.width = 32;
+        lienzoRipple.height = 32;
+        const contextoRipple = lienzoRipple.getContext("2d");
+        contextoRipple.clearRect(0, 0, 32, 32);
+        contextoRipple.strokeStyle = "rgba(175, 235, 255, 0.95)";
+        contextoRipple.lineWidth = 2;
+        contextoRipple.beginPath();
+        contextoRipple.ellipse(16, 16, 10, 4, 0, 0, Math.PI * 2);
+        contextoRipple.stroke();
+        this.texturaRipple = PIXI.Texture.from(lienzoRipple);
+
         this.contenedor = new PIXI.Container();
         this.sprites = new Array(max);
         for (let i = 0; i < max; i++) {
@@ -66,6 +102,86 @@ class ParticulasJugador {
     }
 
     // --- Emisores ---
+
+    adherirAgua(jugador, cantidad = 4) {
+        const c = this.config.gotasAgua;
+        for (let n = 0; n < cantidad; n++) {
+            const i = this._reservar();
+            this.tipo[i] = ParticulasJugador.TIPO_GOTA_ADHERIDA;
+            this.offsetX[i] = (Math.random() - 0.5) * jugador.ancho * 1.1;
+            this.offsetY[i] = (Math.random() - 0.25) * jugador.alto;
+            this.seguirJugador[i] = 1;
+            this.x[i] = jugador.centroX + this.offsetX[i];
+            this.y[i] = jugador.y + this.offsetY[i];
+            this.vx[i] = 0;
+            this.vy[i] = 0;
+            this.gravedad[i] = 0;
+            this.arrastre[i] = 0;
+            this.vidaTotal[i] = this.vida[i] = 1.4 + Math.random() * 1.4;
+            this.tamanio[i] = c.adheridaTamanioMin
+                + Math.random() * (c.adheridaTamanioMax - c.adheridaTamanioMin);
+            this._colorear(i, [135, 220, 255], this.texturaGota);
+        }
+    }
+
+    salpicadura(centroX, piesY, cantidad = 5) {
+        const c = this.config.gotasAgua;
+        for (let n = 0; n < cantidad; n++) {
+            const i = this._reservar();
+            this.tipo[i] = ParticulasJugador.TIPO_GOTA_SALPICADA;
+            this.x[i] = centroX + (Math.random() - 0.5) * 2.2;
+            this.y[i] = piesY - 0.2;
+            this.vx[i] = (Math.random() - 0.5) * 45;
+            this.vy[i] = -(8 + Math.random() * 28);
+            this.gravedad[i] = 75;
+            this.arrastre[i] = 0.08;
+            this.vidaTotal[i] = this.vida[i] = 0.35 + Math.random() * 0.45;
+            this.tamanio[i] = c.salpicaduraTamanioMin
+                + Math.random() * (c.salpicaduraTamanioMax - c.salpicaduraTamanioMin);
+            this._colorear(i, [135, 220, 255], this.texturaGota);
+        }
+    }
+
+    soltarAdheridas(jugador) {
+        const cantidadFisicas = 1;
+        let fisicas = 0;
+        for (let i = 0; i < this.max; i++) {
+            if (!this.activa[i] || this.tipo[i] !== ParticulasJugador.TIPO_GOTA_ADHERIDA) continue;
+            const x = jugador.centroX + this.offsetX[i];
+            const y = jugador.y + this.offsetY[i];
+            this.seguirJugador[i] = 0;
+            this.x[i] = x;
+            this.y[i] = y;
+            this.vx[i] = jugador.vx * 0.35 + (Math.random() - 0.5) * 18;
+            this.vy[i] = -(8 + Math.random() * 18);
+            this.arrastre[i] = 0.08;
+            if (fisicas < cantidadFisicas && Math.random() < 0.35) {
+                fisicas++;
+                this.tipo[i] = ParticulasJugador.TIPO_GOTA_FISICA;
+                this.gravedad[i] = 95;
+                this.vidaTotal[i] = this.vida[i] = 2.2 + Math.random() * 1.2;
+            } else {
+                this.tipo[i] = ParticulasJugador.TIPO_GOTA_SALPICADA;
+                this.gravedad[i] = 75;
+                this.vidaTotal[i] = this.vida[i] = 0.45 + Math.random() * 0.55;
+            }
+        }
+    }
+
+    ripple(x, y) {
+        const c = this.config.gotasAgua;
+        const i = this._reservar();
+        this.tipo[i] = ParticulasJugador.TIPO_RIPPLE;
+        this.x[i] = x;
+        this.y[i] = y;
+        this.vx[i] = 0;
+        this.vy[i] = 0;
+        this.gravedad[i] = 0;
+        this.arrastre[i] = 0;
+        this.vidaTotal[i] = this.vida[i] = 0.55;
+        this.tamanio[i] = c.rippleTamanioBase;
+        this._colorear(i, [175, 235, 255], this.texturaRipple);
+    }
 
     burbujas(centroX, cabezaY, cantidad = 1, superficieY = 0) {
         const c = this.config.burbujas;
@@ -149,7 +265,7 @@ class ParticulasJugador {
 
     // --- Ciclo ---
 
-    actualizar(deltaSeg) {
+    actualizar(deltaSeg, jugador = null) {
         for (let i = 0; i < this.max; i++) {
             if (!this.activa[i]) continue;
 
@@ -158,6 +274,11 @@ class ParticulasJugador {
                 this.activa[i] = 0;
                 this.sprites[i].visible = false;
                 continue;
+            }
+
+            if (this.tipo[i] === ParticulasJugador.TIPO_GOTA_ADHERIDA && jugador) {
+                this.x[i] = jugador.centroX + this.offsetX[i];
+                this.y[i] = jugador.y + this.offsetY[i];
             }
 
             if (this.tipo[i] === ParticulasJugador.TIPO_BURBUJA
@@ -175,6 +296,33 @@ class ParticulasJugador {
             }
             this.x[i] += this.vx[i] * deltaSeg;
             this.y[i] += this.vy[i] * deltaSeg;
+
+            if (this.tipo[i] === ParticulasJugador.TIPO_GOTA_FISICA && this.mundoCeldas) {
+                const cx = Math.floor(this.x[i]);
+                const cy = Math.floor(this.y[i]);
+                const material = this.mundoCeldas.obtener(cx, cy);
+                if (material === MATERIALES.AGUA) {
+                    this.activa[i] = 0;
+                    this.sprites[i].visible = false;
+                    continue;
+                }
+                if (material !== MATERIALES.NADA) {
+                    const destinos = [
+                        [cx, cy - 1], [cx - 1, cy - 1], [cx + 1, cy - 1],
+                        [cx, cy], [cx - 1, cy], [cx + 1, cy]
+                    ];
+                    let depositada = false;
+                    for (const [dx, dy] of destinos) {
+                        if (this.depositarAgua && this.depositarAgua(dx, dy)) {
+                            depositada = true;
+                            break;
+                        }
+                    }
+                    this.activa[i] = 0;
+                    this.sprites[i].visible = false;
+                    if (depositada) continue;
+                }
+            }
         }
     }
 
@@ -199,6 +347,16 @@ class ParticulasJugador {
                 case ParticulasJugador.TIPO_BURBUJA:
                     escala = 0.8 + 0.2 * (1 - restante);
                     alfa = restante < 0.15 ? restante / 0.15 : 0.85;
+                    break;
+                case ParticulasJugador.TIPO_GOTA_ADHERIDA:
+                case ParticulasJugador.TIPO_GOTA_SALPICADA:
+                case ParticulasJugador.TIPO_GOTA_FISICA:
+                    escala = 0.75 + 0.25 * restante;
+                    alfa = restante < 0.15 ? restante / 0.15 : 0.9;
+                    break;
+                case ParticulasJugador.TIPO_RIPPLE:
+                    escala = 0.4 + 2.2 * (1 - restante);
+                    alfa = restante;
                     break;
                 default:    // chispa
                     escala = 0.4 + 0.6 * restante;

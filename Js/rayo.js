@@ -1,7 +1,7 @@
 class Rayo {
     resultado = { hayImpacto: false, x: 0, y: 0, distancia: 0 };
 
-    constructor(escenario, camara, mundoCeldas, regiones, config) {
+    constructor(escenario, camara, mundoCeldas, regiones, config, alCarbonizar = null) {
         this.camara = camara;
         this.mundo = mundoCeldas;
         this.regiones = regiones;
@@ -22,6 +22,7 @@ class Rayo {
         this.origen = { x: 0, y: 0 };
         this.destino = { x: 0, y: 0 };
         this.activo = false;
+        this.alCarbonizar = alCarbonizar;
 
         this.contenedor = new PIXI.Container();
         this.texturaResplandor = this._crearTexturaRayo("halo");
@@ -69,6 +70,7 @@ class Rayo {
         this.destelloImpacto.visible = false;
         this.contenedor.visible = false;
         this.activo = false;
+        if (this.alCarbonizar) this.alCarbonizar(false);
     }
 
     actualizar(deltaMs, jugador, intencion, mouseX, mouseY) {
@@ -78,6 +80,7 @@ class Rayo {
 
         if (!intencion.picar || !intencion.mouseValido) {
             this.ocultar();
+            if (this.alCarbonizar) this.alCarbonizar(false);
             return;
         }
         this.activo = true;
@@ -87,6 +90,7 @@ class Rayo {
         const distanciaMouse = Math.hypot(dx, dy);
         if (distanciaMouse < 0.001) {
             this.ocultar();
+            if (this.alCarbonizar) this.alCarbonizar(false);
             return;
         }
 
@@ -152,6 +156,7 @@ class Rayo {
             this.cooldownRestanteMs = this.cooldownMs;
             this.hayDisparo = true;
         }
+        if (this.alCarbonizar) this.alCarbonizar(Boolean(impacto));
     }
 
     _eliminarImpacto(x, y) {

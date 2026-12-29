@@ -346,6 +346,8 @@ class SimuladorVoronoi {
                 alPisar: material => this.sonidos.alPisar(material),
                 alDano: () => this.sonidos.alDano(),
                 alBracear: () => this.sonidos.alBracear(),
+                alRayoCarbonizar: activo => this.sonidos.alRayoCarbonizar(activo),
+                alRayoMantener: activo => this.sonidos.alRayoMantener(activo),
                 alMorir: causa => this._mostrarGameOver(causa)
             }
         });
@@ -855,6 +857,7 @@ class SimuladorVoronoi {
         this.sonidos.establecerEscenaAudio(this.modo, this.pausado);
 
         if (this.pausado) {
+            this.sesionJuego.detenerSonidoRayo();
             document.body.dataset.pausado = "true";
             this.menuPausa.setAttribute("role", "dialog");
             this.menuPausa.setAttribute("aria-modal", "true");

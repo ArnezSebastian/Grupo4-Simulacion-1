@@ -363,6 +363,13 @@ const CONFIG = Object.freeze({
             vidaMax: 2.2,
             tamanioMin: 0.85,
             tamanioMax: 1.35
+        },
+        gotasAgua: {
+            adheridaTamanioMin: 1.2,
+            adheridaTamanioMax: 1.5,
+            salpicaduraTamanioMin: 1.7,
+            salpicaduraTamanioMax: 1.90,
+            rippleTamanioBase: 1.2
         }
     },
 

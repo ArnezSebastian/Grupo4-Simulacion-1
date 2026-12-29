@@ -94,6 +94,22 @@ class MundoCeldas {
         return true;
     }
 
+    depositarAgua(x, y) {
+        if (!this.estaDentro(x, y)) return false;
+        const i = this.indiceDe(x, y);
+        if (this.estado[i] !== MATERIALES.NADA) return false;
+
+        this.marcarIndiceInicializado(i);
+        this._escribirIndice(i, MATERIALES.AGUA);
+        if (this.termico !== null) {
+            this.termico.inicializarCelda(x, y, i, MATERIALES.AGUA);
+            this.termico.confirmarInicializacion();
+        }
+        this.activarIndice(i);
+        this.version++;
+        return true;
+    }
+
     estaInicializada(indice) {
         return (this.inicializadas[indice >> 3] & (1 << (indice & 7))) !== 0;
     }

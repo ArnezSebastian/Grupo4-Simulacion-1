@@ -44,6 +44,13 @@ class ServicioAudio {
         return canal;
     }
 
+    crearCanalMaestro() {
+        if (!this.contexto || this.contexto.state !== "running" || !this.maestro) return null;
+        const canal = this.contexto.createGain();
+        canal.connect(this.maestro);
+        return canal;
+    }
+
     // Crea (la primera vez) o reanuda el contexto. Llamar SIEMPRE dentro de un gesto del usuario.
     desbloquear() {
         if (!this.disponible) return false;

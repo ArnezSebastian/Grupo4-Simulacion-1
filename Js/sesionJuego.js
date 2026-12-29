@@ -16,6 +16,8 @@ class SesionJuego {
     direccionMiradaCamara = 0;
     cabezaSumergida = false;
     tiempoHastaBurbujaMs = 0;
+    enAguaAnterior = false;
+    saltarPrevio = false;
 
     // `eventos` (opcional): callbacks que la sesión llama cuando pasa algo que puede interesar a otros módulos
     // (por ejemplo, el sonido) sin que la sesión sepa quién los escucha:
@@ -31,6 +33,9 @@ class SesionJuego {
         this.config = config;
         this.alPicarSolido = eventos.alPicarSolido || null;
         this.alPisar = eventos.alPisar || null;
+        this.alRayoMantener = eventos.alRayoMantener || null;
+        this.alRayoCarbonizar = eventos.alRayoCarbonizar || null;
+        this.rayoMantenerActivo = false;
         this.distanciaPaso = config.jugador.distanciaPaso;
 
         this.jugador = new Jugador(config.jugador);
@@ -39,6 +44,7 @@ class SesionJuego {
         this.supervivencia = new SupervivenciaJugador(
             config.jugador.supervivencia, 
             causa => {
+                this.detenerSonidoRayo();
                 this.terminada = true;
                 
                 const mostrarGameOver = () => {
@@ -82,12 +88,26 @@ class SesionJuego {
         this.excavador = new Excavador(mundoCeldas, regiones, config.picar);
         this.excavador.configurarGrosorMuro(config.muro.grosorInicial);
         this.equipo = new EquipoJugador();
-        this.rayo = new Rayo(escenario, camara, mundoCeldas, regiones, config.rayo);
+        this.rayo = new Rayo(
+            escenario,
+            camara,
+            mundoCeldas,
+            regiones,
+            config.rayo,
+            eventos.alRayoCarbonizar || null
+        );
         this.spawn = new GeneradorSpawn(mundoCeldas, mundoVoronoi, regiones, inicializador, config.jugador);
         // Los destellos del agua van debajo del jugador.
         this.agua = new ParticulasAgua(escenario, camara, mundoCeldas, regiones, config.agua);
         this.vista = new VistaJugador(escenario, recursosJugador, config.jugador.flashDano);
-        this.particulas = new ParticulasJugador(escenario, camara, config.particulas, config.jugador.ancho);
+        this.particulas = new ParticulasJugador(
+            escenario,
+            camara,
+            config.particulas,
+            config.jugador.ancho,
+            mundoCeldas,
+            (x, y) => this.mundoCeldas.depositarAgua(x, y)
+        );
         this.fsm = new FSM(
             this.vista,
             config.jugador.histeresisCaidaMs,
@@ -110,6 +130,8 @@ class SesionJuego {
         this.direccionMiradaCamara = 0;
         this.cabezaSumergida = false;
         this.tiempoHastaBurbujaMs = 0;
+        this.enAguaAnterior = false;
+        this.saltarPrevio = false;
         this.fsm.iniciar();
         this.fisica.reiniciar();
         this.excavador.progresoMs = 0;
@@ -136,6 +158,17 @@ class SesionJuego {
         this.particulas.limpiar();
         this.agua.limpiar();
         this.vista.ocultar();
+        this.detenerSonidoRayo();
+    }
+
+    detenerSonidoRayo() {
+        if (this.rayoMantenerActivo && this.alRayoMantener) {
+            this.alRayoMantener(false);
+        }
+        this.rayoMantenerActivo = false;
+        if (this.alRayoCarbonizar) {
+            this.alRayoCarbonizar(false);
+        }
     }
 
     // intencion = { mover, mirarVertical, saltar, picar, correr }
@@ -144,8 +177,17 @@ class SesionJuego {
 
         const t0 = performance.now();
         intencion.usandoRayo = this.equipo.estaActivo("rayo");
+        const mantenerRayo = intencion.usandoRayo
+            && intencion.picar
+            && intencion.mouseValido;
+        if (mantenerRayo !== this.rayoMantenerActivo) {
+            this.rayoMantenerActivo = mantenerRayo;
+            if (this.alRayoMantener) this.alRayoMantener(mantenerRayo);
+        }
         this.jugador.aplicarIntencion(intencion);
+        const materialPiesAntes = this.fisica.materialBajoPies(this.jugador);
         this.fisica.actualizar(this.jugador, intencion, deltaMs / 1000);
+        this._actualizarAguaJugador(intencion, materialPiesAntes);
         if (!this.terminada) {
             this._activarRegionActual();
             if (intencion.picar && intencion.mouseValido) {
@@ -184,9 +226,32 @@ class SesionJuego {
             deltaMs / 1000
         );
         this._avisarPicado(intencion, deltaMs / 1000);
-        this.particulas.actualizar(deltaMs / 1000);
+        this.particulas.actualizar(deltaMs / 1000, this.jugador);
         this.agua.actualizar(deltaMs / 1000);
         this._dibujar();
+    }
+
+    _actualizarAguaJugador(intencion, materialPiesAntes) {
+        const enAgua = this.jugador.enAgua;
+        const saltoNuevo = intencion.saltar && !this.saltarPrevio;
+        const centroX = this.jugador.centroX;
+        const piesY = this.jugador.y + this.jugador.alto;
+
+        if (!this.enAguaAnterior && enAgua) {
+            this.particulas.adherirAgua(this.jugador, 5);
+            this.particulas.salpicadura(centroX, piesY, 5);
+            this.particulas.ripple(centroX, piesY);
+        } else if (this.enAguaAnterior && !enAgua) {
+            this.particulas.soltarAdheridas(this.jugador);
+            this.particulas.salpicadura(centroX, piesY, 7);
+            this.particulas.ripple(centroX, piesY);
+        } else if (saltoNuevo && (enAgua || materialPiesAntes === MATERIALES.AGUA)) {
+            this.particulas.salpicadura(centroX, piesY, 4);
+            this.particulas.ripple(centroX, piesY);
+        }
+
+        this.enAguaAnterior = enAgua;
+        this.saltarPrevio = Boolean(intencion.saltar);
     }
 
     _actualizarBurbujasOxigeno(deltaMs) {
@@ -351,6 +416,7 @@ class SesionJuego {
         if (objeto === "pico") {
             this.rayo.reiniciar();
             this.excavador.progresoMs = 0;
+            this.detenerSonidoRayo();
         }
         return objeto;
     }

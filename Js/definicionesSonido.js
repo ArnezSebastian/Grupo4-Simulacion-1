@@ -69,6 +69,39 @@ const DEFINICIONES_SONIDO = Object.freeze({
         ]
     },
 
+    // Impacto del rayo: descarga corta, grave y seca contra el material.
+    rayoImpacto: {
+        minIntervaloMs: 70,
+        variacionTono: 0.05,
+        voces: [
+            {
+                tipo: "ruido",
+                filtro: { tipo: "bandpass", frecuencia: [[0, 1450], [0.08, 380]], q: 1.1 },
+                duracion: 0.09,
+                ataque: 0.001,
+                volumen: 0.24
+            },
+            {
+                tipo: "oscilador",
+                onda: "square",
+                frecuencia: [[0, 125], [0.11, 42]],
+                filtro: { tipo: "lowpass", frecuencia: 720, q: 0.65 },
+                duracion: 0.12,
+                ataque: 0.001,
+                volumen: 0.19
+            },
+            {
+                tipo: "oscilador",
+                onda: "triangle",
+                frecuencia: [[0, 280], [0.09, 75]],
+                filtro: { tipo: "lowpass", frecuencia: 820, q: 0.55 },
+                duracion: 0.1,
+                ataque: 0.002,
+                volumen: 0.08
+            }
+        ]
+    },
+
     // Golpe de pico: un "tac" (ruido filtrado) con un golpe grave abajo. Igual para todos los materiales.
     picar: {
         minIntervaloMs: 120,

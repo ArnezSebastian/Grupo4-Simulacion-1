@@ -14,6 +14,8 @@ class ControladorSonidos {
         this.escena = "inicio";
         this.pausado = false;
         this.materialActual = null;
+        this.rayoContinuo = null;
+        this.rayoCarbonizacion = null;
     }
 
     establecerEscenaAudio(escena, pausado = false) {
@@ -56,6 +58,168 @@ class ControladorSonidos {
     alPicarSolido() { this.servicio.reproducir("picar"); }
     alDano() { this.servicio.reproducir("dano"); }
     alBracear() { this.servicio.reproducir("braceo"); }
+    alRayoCarbonizar(activo) {
+        if (activo) {
+            if (this.rayoCarbonizacion) return;
+            const contexto = this.servicio.contexto;
+            if (!contexto || contexto.state !== "running") return;
+            const canal = this.servicio.crearCanalMaestro();
+            if (!canal) return;
+
+            const inicio = contexto.currentTime;
+            const ganancia = contexto.createGain();
+            ganancia.gain.setValueAtTime(0.0001, inicio);
+            ganancia.gain.exponentialRampToValueAtTime(0.065, inicio + 0.08);
+            canal.gain.value = 1;
+            ganancia.connect(canal);
+
+            const ruido = contexto.createBufferSource();
+            ruido.buffer = this._crearRuidoCarbonizacion(contexto);
+            ruido.loop = true;
+            const filtroRuido = contexto.createBiquadFilter();
+            filtroRuido.type = "lowpass";
+            filtroRuido.frequency.value = 950;
+            filtroRuido.Q.value = 0.55;
+            const gananciaRuido = contexto.createGain();
+            gananciaRuido.gain.value = 0.24;
+            ruido.connect(filtroRuido);
+            filtroRuido.connect(gananciaRuido);
+            gananciaRuido.connect(ganancia);
+            ruido.start(inicio);
+
+            const grave = contexto.createOscillator();
+            grave.type = "sawtooth";
+            grave.frequency.value = 43;
+            const filtroGrave = contexto.createBiquadFilter();
+            filtroGrave.type = "lowpass";
+            filtroGrave.frequency.value = 210;
+            filtroGrave.Q.value = 0.7;
+            const gananciaGrave = contexto.createGain();
+            gananciaGrave.gain.value = 0.045;
+            grave.connect(filtroGrave);
+            filtroGrave.connect(gananciaGrave);
+            gananciaGrave.connect(ganancia);
+            grave.start(inicio);
+
+            const lfo = contexto.createOscillator();
+            const gananciaLfo = contexto.createGain();
+            lfo.frequency.value = 6.2;
+            gananciaLfo.gain.value = 0.012;
+            lfo.connect(gananciaLfo);
+            gananciaLfo.connect(ganancia.gain);
+            lfo.start(inicio);
+
+            this.rayoCarbonizacion = {
+                canal,
+                ganancia,
+                fuentes: [ruido, grave, lfo],
+                nodos: [filtroRuido, gananciaRuido, filtroGrave, gananciaGrave, gananciaLfo]
+            };
+            return;
+        }
+
+        const pista = this.rayoCarbonizacion;
+        if (!pista) return;
+        this.rayoCarbonizacion = null;
+        const contexto = this.servicio.contexto;
+        if (!contexto || contexto.state === "closed") return;
+        const fin = contexto.currentTime + 0.12;
+        pista.ganancia.gain.cancelScheduledValues(contexto.currentTime);
+        pista.ganancia.gain.setTargetAtTime(0.0001, contexto.currentTime, 0.028);
+        for (const fuente of pista.fuentes) {
+            try { fuente.stop(fin); } catch (error) {
+                if (error.name !== "InvalidStateError") throw error;
+            }
+        }
+        setTimeout(() => {
+            for (const fuente of pista.fuentes) fuente.disconnect();
+            for (const nodo of pista.nodos) nodo.disconnect();
+            pista.ganancia.disconnect();
+            pista.canal.disconnect();
+        }, 180);
+    }
+
+    _crearRuidoCarbonizacion(contexto) {
+        const longitud = contexto.sampleRate;
+        const buffer = contexto.createBuffer(1, longitud, contexto.sampleRate);
+        const datos = buffer.getChannelData(0);
+        for (let i = 0; i < longitud; i++) {
+            datos[i] = Math.random() * 2 - 1;
+        }
+        return buffer;
+    }
+    alRayoMantener(activo) {
+        if (activo) {
+            if (this.rayoContinuo) return;
+            const contexto = this.servicio.contexto;
+            if (!contexto || contexto.state !== "running") return;
+            const canal = this.servicio.crearCanalMaestro();
+            if (!canal) return;
+
+            const inicio = contexto.currentTime;
+            const ganancia = contexto.createGain();
+            ganancia.gain.setValueAtTime(0.0001, inicio);
+            ganancia.gain.exponentialRampToValueAtTime(0.075, inicio + 0.045);
+            canal.gain.value = 1;
+            ganancia.connect(canal);
+
+            const grave = contexto.createOscillator();
+            grave.type = "sawtooth";
+            grave.frequency.value = 48;
+            const filtro = contexto.createBiquadFilter();
+            filtro.type = "lowpass";
+            filtro.frequency.value = 310;
+            filtro.Q.value = 0.65;
+            grave.connect(filtro);
+            filtro.connect(ganancia);
+            grave.start(inicio);
+
+            const tono = contexto.createOscillator();
+            tono.type = "triangle";
+            tono.frequency.value = 72;
+            const gananciaTono = contexto.createGain();
+            gananciaTono.gain.value = 0.28;
+            tono.connect(gananciaTono);
+            gananciaTono.connect(ganancia);
+            tono.start(inicio);
+
+            const lfo = contexto.createOscillator();
+            const gananciaLfo = contexto.createGain();
+            lfo.frequency.value = 5.5;
+            gananciaLfo.gain.value = 0.018;
+            lfo.connect(gananciaLfo);
+            gananciaLfo.connect(ganancia.gain);
+            lfo.start(inicio);
+
+            this.rayoContinuo = {
+                canal,
+                ganancia,
+                fuentes: [grave, tono, lfo],
+                nodos: [filtro, gananciaTono, gananciaLfo]
+            };
+            return;
+        }
+
+        const pista = this.rayoContinuo;
+        if (!pista) return;
+        this.rayoContinuo = null;
+        const contexto = this.servicio.contexto;
+        if (!contexto || contexto.state === "closed") return;
+        const fin = contexto.currentTime + 0.08;
+        pista.ganancia.gain.cancelScheduledValues(contexto.currentTime);
+        pista.ganancia.gain.setTargetAtTime(0.0001, contexto.currentTime, 0.018);
+        for (const fuente of pista.fuentes) {
+            try { fuente.stop(fin); } catch (error) {
+                if (error.name !== "InvalidStateError") throw error;
+            }
+        }
+        setTimeout(() => {
+            for (const fuente of pista.fuentes) fuente.disconnect();
+            for (const nodo of pista.nodos) nodo.disconnect();
+            pista.ganancia.disconnect();
+            pista.canal.disconnect();
+        }, 140);
+    }
     alPisar(material) {
         const sonido = {
             [MATERIALES.ARENA]: "pasoArena",
