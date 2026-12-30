@@ -348,6 +348,9 @@ class SimuladorVoronoi {
                 alBracear: () => this.sonidos.alBracear(),
                 alRayoCarbonizar: activo => this.sonidos.alRayoCarbonizar(activo),
                 alRayoMantener: activo => this.sonidos.alRayoMantener(activo),
+                alIluminarRegion: regionId => this.rasterizador.iluminarRegion(regionId),
+                alReiniciarIluminacion: () => this.rasterizador.reiniciarIluminacion(),
+                alActivarIluminacion: () => this.rasterizador.activarIluminacion(),
                 alMorir: causa => this._mostrarGameOver(causa)
             }
         });
@@ -1010,7 +1013,10 @@ class SimuladorVoronoi {
                 if (ySeguro !== null) spawn.y = ySeguro;
             }
             this.entrada.cambiarModo(MODOS.JUEGO);
-            this.sesionJuego.iniciar(spawn);
+            this.sesionJuego.iniciar(
+                spawn,
+                !continuarPartida || puntosCambiaronEnEditor
+            );
             if (puntosCambiaronEnEditor) {
                 const jugador = this.sesionJuego.jugador;
                 const ySeguro = this.sesionJuego.fisica.encontrarSuperficieSeguraArriba(
@@ -1140,6 +1146,7 @@ class SimuladorVoronoi {
 
     entrarEnEditor() {
         this.modo = MODOS.EDITOR;
+        this.rasterizador.desactivarIluminacion();
 
         if (this.partidaIniciada && this.sesionJuego.activa) {
             const jugador = this.sesionJuego.jugador;

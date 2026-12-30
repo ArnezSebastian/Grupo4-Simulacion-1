@@ -36,6 +36,10 @@ const CONFIG = Object.freeze({
     // (o del recuadro del editor): con el mismo zoom se ve más o menos mundo, sin estirar nada.
     canvas: { ancho: 800, alto: 600, colorFondo: "#020202" },
 
+    // Iluminación regional de bajo costo: oscurece cada píxel cuyo Voronoi no haya sido visitado.
+    // Se aplica con una sola pasada sobre el buffer y no usa filtros ni geometría adicional.
+    iluminacion: { activa: true, factorOscuridad: 0.38 },
+
     // Resolución INTERNA del canvas. El rasterizador pinta cada píxel del canvas en cada redibujado, así que su
     // costo sube con ancho × alto. En pantallas grandes se dibuja a 1/2, 1/3... del tamaño de la ventana y el
     // navegador estira la imagen (con image-rendering: pixelated, sin difuminar).

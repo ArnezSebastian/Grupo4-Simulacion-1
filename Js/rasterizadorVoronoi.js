@@ -43,12 +43,19 @@ class RasterizadorVoronoi {
             this.variantesMaterial32[id] = Uint32Array.from([-6, -3, 0, 3, 6], variacion =>
                 this._colorPackeado(color.map(componente => limitarValor(componente + variacion, 0, 255))));
         }
+        this.regionesIluminadas = new Uint8Array(cap);
+        this.iluminacionActiva = Boolean(config.iluminacion?.activa);
+        const factorConfigurado = Number(config.iluminacion?.factorOscuridad);
+        this.factorOscuridad = Number.isFinite(factorConfigurado)
+            ? Math.max(0, Math.min(1, factorConfigurado))
+            : 0.38;
+        this.versionIluminacion = 0;
         this._crearTablasDeCalor(config);
         this.tamanioFondo = 128;
         this.fondosPixelArt32 = this._crearFondosPixelArt();
 
         this.mediciones = { voronoiMs: 0, composicionMs: 0 };
-        this.ultimas = { camara: -1, puntos: -1, celdas: -1, grosor: -1 };
+        this.ultimas = { camara: -1, puntos: -1, celdas: -1, grosor: -1, iluminacion: -1 };
 
         this.redimensionar(camara.vistaAncho, camara.vistaAlto);
         this.profAguaCol = new Int32Array(this.config.mundo.ancho);
@@ -95,7 +102,33 @@ class RasterizadorVoronoi {
         return this.ultimas.camara !== this.camara.version
             || this.ultimas.puntos !== this.mundoVoronoi.version
             || this.ultimas.celdas !== this.mundoCeldas.version
-            || this.ultimas.grosor !== grosorMuro;
+            || this.ultimas.grosor !== grosorMuro
+            || this.ultimas.iluminacion !== this.versionIluminacion;
+    }
+
+    reiniciarIluminacion() {
+        this.regionesIluminadas.fill(0);
+        this.iluminacionActiva = Boolean(this.config.iluminacion?.activa);
+        this.versionIluminacion++;
+    }
+
+    desactivarIluminacion() {
+        if (!this.iluminacionActiva) return;
+        this.iluminacionActiva = false;
+        this.versionIluminacion++;
+    }
+
+    activarIluminacion() {
+        if (this.iluminacionActiva) return;
+        this.iluminacionActiva = Boolean(this.config.iluminacion?.activa);
+        this.versionIluminacion++;
+    }
+
+    iluminarRegion(regionId) {
+        if (!this.iluminacionActiva || regionId <= 0 || regionId >= this.regionesIluminadas.length) return;
+        if (this.regionesIluminadas[regionId] !== 0) return;
+        this.regionesIluminadas[regionId] = 1;
+        this.versionIluminacion++;
     }
 
     dibujar(grosorMuro) {
@@ -117,6 +150,7 @@ class RasterizadorVoronoi {
         if (this.mundoCeldas.termico !== null && this.mundoCeldas.termico.mapaCalorActivo) this._pintarMapaCalor();
         this._pintarMuros(grosorMuro);
         this._pintarSemillas();
+        this._aplicarIluminacion();
 
         const t2 = performance.now();
 
@@ -127,6 +161,7 @@ class RasterizadorVoronoi {
         this.ultimas.puntos = this.mundoVoronoi.version;
         this.ultimas.celdas = this.mundoCeldas.version;
         this.ultimas.grosor = grosorMuro;
+        this.ultimas.iluminacion = this.versionIluminacion;
     }
 
     // --- Preparación ---
@@ -957,6 +992,30 @@ class RasterizadorVoronoi {
         for (let y = y0; y <= y1; y++) {
             const off = y * this.ancho;
             for (let x = x0; x <= x1; x++) this.pixeles32[off + x] = color32;
+        }
+    }
+
+    // Única pasada final de iluminación. Usa la máscara ya calculada por el Voronoi:
+    // no dibuja gradientes ni expande vecinos, así el costo por frame es O(ancho * alto).
+    _aplicarIluminacion() {
+        if (!this.iluminacionActiva) return;
+
+        const factor = this.factorOscuridad;
+        if (factor >= 1) return;
+
+        const iluminadas = this.regionesIluminadas;
+        const regiones = this.regiones;
+        const pixeles = this.pixeles32;
+        const total = pixeles.length;
+
+        for (let indice = 0; indice < total; indice++) {
+            if (iluminadas[regiones[indice]] !== 0) continue;
+
+            const actual = pixeles[indice];
+            const r = ((actual & 0xff) * factor) | 0;
+            const g = ((((actual >>> 8) & 0xff) * factor) | 0) << 8;
+            const b = ((((actual >>> 16) & 0xff) * factor) | 0) << 16;
+            pixeles[indice] = (r | g | b | 0xff000000) >>> 0;
         }
     }
 

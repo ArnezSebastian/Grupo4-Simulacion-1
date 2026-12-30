@@ -35,6 +35,9 @@ class SesionJuego {
         this.alPisar = eventos.alPisar || null;
         this.alRayoMantener = eventos.alRayoMantener || null;
         this.alRayoCarbonizar = eventos.alRayoCarbonizar || null;
+        this.alIluminarRegion = eventos.alIluminarRegion || null;
+        this.alReiniciarIluminacion = eventos.alReiniciarIluminacion || null;
+        this.alActivarIluminacion = eventos.alActivarIluminacion || null;
         this.rayoMantenerActivo = false;
         this.distanciaPaso = config.jugador.distanciaPaso;
 
@@ -118,9 +121,14 @@ class SesionJuego {
         this.ritmoPicado = new GatilloPeriodico(this.vista.duracionCicloAnimacionSeg("picar"));
     }
 
-    iniciar(spawnGenerado = this.spawn.generar()) {
+    iniciar(spawnGenerado = this.spawn.generar(), reiniciarIluminacion = true) {
         const s = spawnGenerado;
         this.terminada = false;
+        if (reiniciarIluminacion) {
+            if (this.alReiniciarIluminacion) this.alReiniciarIluminacion();
+        } else if (this.alActivarIluminacion) {
+            this.alActivarIluminacion();
+        }
         this.supervivencia.reiniciar();
         this.jugador.reaparecer(s.x, s.y, s.regionId);
         this.ultimaXJugador = this.jugador.x;
@@ -343,6 +351,7 @@ class SesionJuego {
         if (regionId === this.ultimaRegionActiva) return;
 
         this.ultimaRegionActiva = regionId;
+        if (this.alIluminarRegion) this.alIluminarRegion(regionId);
         this.mundoCeldas.activarMaterialesDeRegion(regionId);
     }
 
