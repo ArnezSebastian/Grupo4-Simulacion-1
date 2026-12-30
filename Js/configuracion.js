@@ -290,7 +290,13 @@ const CONFIG = Object.freeze({
     rayo: {
         alcanceCeldas: 160,
         eliminacionesPorSegundo: 60,
-        celdasDetrasDelImpacto: 3,
+        celdasDetrasDelImpacto: 1,
+        // Mantener el rayo sobre el límite entre dos regiones acumula calor hasta abrir el pasaje.
+        // Soltar o dejar de apuntar al muro hace que esta carga decaiga lentamente.
+        durezaRegionMs: 250,
+        decaimientoRegionMultiplicador: 2,
+        temperaturaQuemado: 650,
+        radioQuemadoCeldas: 3,
         color: 0x74E8FF,
         colorImpacto: 0xDDFBFF,
         grosor: 10,

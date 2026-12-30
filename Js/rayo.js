@@ -9,6 +9,12 @@ class Rayo {
         this.eliminacionesPorSegundo = Math.max(1, Number(config.eliminacionesPorSegundo) || 60);
         this.cooldownMs = 1000 / this.eliminacionesPorSegundo;
         this.celdasDetrasDelImpacto = Math.max(0, Math.floor(Number(config.celdasDetrasDelImpacto) || 0));
+        this.durezaRegionMs = Math.max(100, Number(config.durezaRegionMs) || 1600);
+        this.decaimientoRegionMultiplicador = Math.max(0, Number(config.decaimientoRegionMultiplicador) || 2);
+        this.temperaturaQuemado = Math.max(0, Number(config.temperaturaQuemado) || 650);
+        this.radioQuemadoCeldas = Math.max(0, Math.floor(Number(config.radioQuemadoCeldas) || 2));
+        this.progresoRegionMs = 0;
+        this.claveRegionActual = null;
         this.color = config.color;
         this.colorImpacto = config.colorImpacto;
         this.grosor = config.grosor;
@@ -64,6 +70,8 @@ class Rayo {
     reiniciar() {
         this.cooldownRestanteMs = 0;
         this.hayDisparo = false;
+        this.progresoRegionMs = 0;
+        this.claveRegionActual = null;
         this.resplandor.alpha = 0;
         this.nucleo.alpha = 0;
         this.destelloOrigen.visible = false;
@@ -79,6 +87,7 @@ class Rayo {
         this.hayDisparo = false;
 
         if (!intencion.picar || !intencion.mouseValido) {
+            this._decaerCargaRegion(deltaMs);
             this.ocultar();
             if (this.alCarbonizar) this.alCarbonizar(false);
             return;
@@ -89,6 +98,7 @@ class Rayo {
         const dy = mouseY - jugador.centroY;
         const distanciaMouse = Math.hypot(dx, dy);
         if (distanciaMouse < 0.001) {
+            this._decaerCargaRegion(deltaMs);
             this.ocultar();
             if (this.alCarbonizar) this.alCarbonizar(false);
             return;
@@ -135,44 +145,137 @@ class Rayo {
             r.distancia = Math.min(distanciaRayo, impacto.distancia);
             this.destino.x = impacto.x + 0.5;
             this.destino.y = impacto.y + 0.5;
+            this._calentarAlrededores(impacto.x, impacto.y);
         } else {
             r.x = -1;
             r.y = -1;
             r.distancia = distanciaRayo;
             this.destino.x = origenCanionX + dirX * distanciaRayo;
             this.destino.y = origenCanionY + dirY * distanciaRayo;
+            this._decaerCargaRegion(deltaMs);
         }
         this.origen.x = origenCanionX;
         this.origen.y = origenCanionY;
 
-        if (impacto && this.cooldownRestanteMs === 0) {
-            this._eliminarImpacto(impacto.x, impacto.y);
-            for (let i = 1; i <= this.celdasDetrasDelImpacto; i++) {
-                this._eliminarImpacto(
-                    Math.floor(impacto.x + 0.5 + dirX * i),
-                    Math.floor(impacto.y + 0.5 + dirY * i)
-                );
+        if (impacto) {
+            if (this.regiones.celdaTocaMuro(impacto.x, impacto.y)) {
+                this._acumularCargaRegion(impacto.x, impacto.y, deltaMs);
+            } else {
+                this._decaerCargaRegion(deltaMs);
+                if (this.cooldownRestanteMs === 0) {
+                    this._eliminarImpacto(impacto.x, impacto.y);
+                    for (let i = 1; i <= this.celdasDetrasDelImpacto; i++) {
+                        this._eliminarImpacto(
+                            Math.floor(impacto.x + 0.5 + dirX * i),
+                            Math.floor(impacto.y + 0.5 + dirY * i)
+                        );
+                    }
+                    this.cooldownRestanteMs = this.cooldownMs;
+                    this.hayDisparo = true;
+                }
             }
-            this.cooldownRestanteMs = this.cooldownMs;
-            this.hayDisparo = true;
         }
         if (this.alCarbonizar) this.alCarbonizar(Boolean(impacto));
+    }
+
+    _claveRegionDeMuro(x, y) {
+        const claves = [];
+        const regionActual = this.regiones.regionEn(x, y);
+        const vecinos = [
+            [x + 1, y],
+            [x - 1, y],
+            [x, y + 1],
+            [x, y - 1]
+        ];
+        for (const [vx, vy] of vecinos) {
+            if (!this.mundo.estaDentro(vx, vy)) continue;
+            if (this.mundo.esPasaje(this.mundo.indiceDe(vx, vy))) continue;
+            const regionVecina = this.regiones.regionEn(vx, vy);
+            if (regionVecina === regionActual) continue;
+            const menor = Math.min(regionActual, regionVecina);
+            const mayor = Math.max(regionActual, regionVecina);
+            const clave = `${menor}-${mayor}`;
+            if (!claves.includes(clave)) claves.push(clave);
+        }
+        claves.sort();
+        return claves.length > 0 ? claves.join("|") : null;
+    }
+
+    _acumularCargaRegion(x, y, deltaMs) {
+        const clave = this._claveRegionDeMuro(x, y);
+        if (clave === null) {
+            this._decaerCargaRegion(deltaMs);
+            return;
+        }
+
+        if (this.claveRegionActual !== clave) {
+            this.claveRegionActual = clave;
+            this.progresoRegionMs = 0;
+        }
+
+        this.progresoRegionMs += Math.max(0, deltaMs);
+        if (this.progresoRegionMs < this.durezaRegionMs) return;
+
+        if (this.mundo.abrirPasaje(x, y)) {
+            const regionesActivadas = new Set();
+            regionesActivadas.add(this.regiones.regionEn(x, y));
+            if (x > 0) regionesActivadas.add(this.regiones.regionEn(x - 1, y));
+            if (x + 1 < this.mundo.ancho) regionesActivadas.add(this.regiones.regionEn(x + 1, y));
+            if (y > 0) regionesActivadas.add(this.regiones.regionEn(x, y - 1));
+            if (y + 1 < this.mundo.alto) regionesActivadas.add(this.regiones.regionEn(x, y + 1));
+            for (const regionId of regionesActivadas) {
+                this.mundo.activarMaterialesDeRegion(regionId);
+            }
+        }
+
+        this.progresoRegionMs = 0;
+        this.claveRegionActual = null;
+        this.cooldownRestanteMs = this.cooldownMs;
+        this.hayDisparo = true;
+    }
+
+    _decaerCargaRegion(deltaMs) {
+        if (this.progresoRegionMs <= 0) {
+            this.progresoRegionMs = 0;
+            this.claveRegionActual = null;
+            return;
+        }
+        this.progresoRegionMs = Math.max(
+            0,
+            this.progresoRegionMs - Math.max(0, deltaMs) * this.decaimientoRegionMultiplicador
+        );
+        if (this.progresoRegionMs === 0) this.claveRegionActual = null;
+    }
+
+    _calentarAlrededores(x, y) {
+        const termico = this.mundo.termico;
+        if (termico === null) return;
+        const radio = this.radioQuemadoCeldas;
+        let marcoModificado = false;
+
+        for (let cy = y - radio; cy <= y + radio; cy++) {
+            for (let cx = x - radio; cx <= x + radio; cx++) {
+                if (!this.mundo.estaDentro(cx, cy)) continue;
+                const dx = cx - x;
+                const dy = cy - y;
+                if (dx * dx + dy * dy > radio * radio) continue;
+
+                const indice = this.mundo.indiceDe(cx, cy);
+                const material = this.mundo.estado[indice];
+                if (material === MATERIALES.NADA) continue;
+
+                termico.fijarIndice(indice, this.temperaturaQuemado);
+                termico.despertarVecindad(cx, cy);
+                marcoModificado = true;
+            }
+        }
+
+        if (marcoModificado) this.mundo.marcarModificado();
     }
 
     _eliminarImpacto(x, y) {
         if (!this.mundo.estaDentro(x, y)) return;
         if (this.regiones.celdaTocaMuro(x, y)) {
-            if (this.mundo.abrirPasaje(x, y)) {
-                const regionesActivadas = new Set();
-                regionesActivadas.add(this.regiones.regionEn(x, y));
-                if (x > 0) regionesActivadas.add(this.regiones.regionEn(x - 1, y));
-                if (x + 1 < this.mundo.ancho) regionesActivadas.add(this.regiones.regionEn(x + 1, y));
-                if (y > 0) regionesActivadas.add(this.regiones.regionEn(x, y - 1));
-                if (y + 1 < this.mundo.alto) regionesActivadas.add(this.regiones.regionEn(x, y + 1));
-                for (const regionId of regionesActivadas) {
-                    this.mundo.activarMaterialesDeRegion(regionId);
-                }
-            }
             return;
         }
 
